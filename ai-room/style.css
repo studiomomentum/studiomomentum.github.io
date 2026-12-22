@@ -113,6 +113,8 @@ label.check input { width: auto; margin-top: 4px; }
 .msg.dev_report { border: 2px solid var(--danger); }
 .tag { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); }
 .tag.late { color: var(--warn); border-color: var(--warn); }
+.msgid { color: var(--muted); font-size: 11px; }
+.folded summary { color: var(--muted); font-size: 12px; cursor: pointer; }
 .haltbox { border: 1px solid var(--danger); border-radius: 10px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
 .haltbox p { margin: 0 0 6px; white-space: pre-line; }
 .haltbox p:last-child { margin-bottom: 0; }
