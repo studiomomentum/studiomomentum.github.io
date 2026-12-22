@@ -4,7 +4,8 @@
   const cfg = window.AIROOM_CONFIG || {};
   const $ = (id) => document.getElementById(id);
   const LABELS = { user: '사용자', system: '서버', gpt: 'GPT(Codex)', claude: 'Claude', antigravity: '안티그래비티' };
-  const SLOT_TEXT = { pending: '대기', sent: '응답 대기 중', answered: '발언함', timeout: '미응답', failed: '전송 실패' };
+  // sent는 Orca 전송 접수일 뿐 상대가 읽었다는 뜻이 아니다(허위 읽음 표시 금지)
+  const SLOT_TEXT = { pending: '전송 준비', sent: '전달 접수·답장 대기', answered: '발언함', timeout: '미응답', failed: '전송 실패', cancelled: '취소됨' };
 
   let token = null; // 메모리에만 보관
   let expiresAt = 0;
@@ -153,8 +154,9 @@
     badge.className = `badge ${s.mode === 'dev' ? 'badge-dev' : 'badge-discuss'}`;
     badge.textContent = s.mode === 'dev' ? '개발 모드' : '토론 모드';
 
-    // 참가자 상태
-    const slots = new Map((s.turn?.slots || []).map((x) => [x.agent, x]));
+    // 참가자 상태: 가장 최근 열린 차례 기준
+    const turns = s.turns || (s.turn ? [s.turn] : []);
+    const slots = new Map((turns.at(-1)?.slots || []).map((x) => [x.agent, x]));
     const agents = $('agents');
     agents.textContent = '';
     for (const a of s.agents || []) {
@@ -172,15 +174,21 @@
 
     // 차례 정보
     const ti = $('turnInfo');
-    if (s.turn) {
-      const cur = s.turn.slots.find((x) => x.status === 'sent');
-      let t = `${s.turn.kind === 'dev' ? '개발' : '토론'} 차례 T${s.turn.id} 진행 중`;
-      if (cur) {
-        const left = Math.max(0, Math.round((cur.deadline - s.now) / 1000));
-        t += ` · ${cur.label} 응답 대기 (${Math.floor(left / 60)}분 ${left % 60}초 남음)`;
-      }
-      if (s.queued) t += ` · 대기 중인 내 메시지 ${s.queued}개`;
-      ti.textContent = t;
+    if (turns.length) {
+      // 열린 차례마다 세 CLI 상태를 병렬로 보여 준다
+      const lines = turns.map((t) => {
+        const parts = t.slots.map((x) => {
+          let p = `${x.label} ${SLOT_TEXT[x.status] || x.status}`;
+          if (x.status === 'sent' && x.deadline) {
+            const left = Math.max(0, Math.round((x.deadline - s.now) / 1000));
+            p += `(${Math.floor(left / 60)}분 ${left % 60}초)`;
+          }
+          return p;
+        });
+        return `${t.kind === 'dev' ? '개발' : '토론'} T${t.id}: ${parts.join(' · ')}`;
+      });
+      if (s.queued) lines.push(`대기 중인 내 메시지 ${s.queued}개`);
+      ti.textContent = lines.join('\n');
       ti.hidden = false;
     } else if (s.queued) {
       ti.textContent = `대기 중인 내 메시지 ${s.queued}개`;
@@ -204,6 +212,7 @@
       if (m.turnId) meta.append(el('span', '', `T${m.turnId}`));
       if (m.kind === 'dev_report') meta.append(el('span', 'tag', '개발 보고'));
       if (m.late) meta.append(el('span', 'tag late', '지연 도착'));
+      if (m.afterStop) meta.append(el('span', 'tag late', '중지 후 도착'));
       box.append(meta, el('div', 'body', m.body));
       tl.append(box);
       lastId = Math.max(lastId, m.id);
@@ -212,15 +221,37 @@
 
     // 버튼 상태
     const dev = s.mode === 'dev';
-    $('continueBtn').disabled = dev || !!s.turn || busy;
+    const openDiscuss = turns.some((t) => t.kind !== 'dev');
+    $('continueBtn').disabled = dev || openDiscuss || busy;
     $('devOpenBtn').disabled = dev || busy;
-    $('stopBtn').hidden = !(dev && s.dev?.status === 'running');
-    $('stopBtn').disabled = !!s.dev?.stopRequestedAt;
-    $('stopBtn').textContent = s.dev?.stopRequestedAt ? '중지 요청됨 (종료 미확인)' : '중지 요청';
-    $('msgInput').placeholder = dev ? '개발 중: 보낸 메시지는 개발 종료 후 토론에 전달됩니다' : '토론 주제나 의견을 입력하세요';
+    const halted = !!s.halt && !s.turn;
+    $('stopBtn').disabled = halted || busy;
+    $('stopBtn').textContent = halted ? '■ 스탑됨' : '■ 스탑';
+    renderHalt(s, halted);
+    $('msgInput').placeholder = dev ? '개발 중: 보낸 메시지는 세 CLI에 공통 맥락으로 바로 전달됩니다(코딩 지시 아님)' : '토론 주제나 의견을 입력하세요 (세 CLI에 동시에 전달)';
     const el2 = s.devEligibility || {};
     $('devEligibility').textContent = el2.ok ? '전환 가능: 세 참가자의 토론 답장이 기록되었습니다.' : `아직 전환할 수 없음: ${el2.reason || ''}`;
     $('devStartBtn').disabled = !el2.ok || busy;
+  }
+
+  // 원격 수신 중지(서버 진행 멈춤)와 CLI 실제 실행 중단(미확인)을 구분해 보여 준다.
+  function renderHalt(s, halted) {
+    const d = s.dev;
+    const unconfirmed = !!d?.execUnconfirmed;
+    $('haltBox').hidden = !halted && !unconfirmed;
+    const lines = [];
+    if (halted) {
+      lines.push(`스탑됨 ${new Date(s.halt.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · 원격 수신 중지: 서버가 다음 발언·대기열을 진행하지 않습니다.`);
+      if (s.queued) lines.push(`대기 중인 내 메시지 ${s.queued}개는 보존되어 있습니다.`);
+      lines.push("새 메시지를 보내거나 '토론 계속'을 누르면 다시 시작합니다.");
+    }
+    if (unconfirmed) {
+      const it = { sending: '전송 중', sent: '전송 접수됨', failed: '전송 실패' }[d.interruptStatus] || '아직 보내지 않음';
+      lines.push(`개발 D${d.id} · Claude CLI 실제 실행 중단: 미확인 (Orca 중단 요청: ${it}). 종료 확인 전에는 새 개발을 시작할 수 없습니다.`);
+    }
+    $('haltText').textContent = lines.join('\n');
+    $('devEndBtn').hidden = !unconfirmed;
+    $('devEndBtn').disabled = busy;
   }
 
   function setNote(t, err = false) {
@@ -240,7 +271,7 @@
     if (!text) return;
     const r = await api('/api/messages', { method: 'POST', body: { text } });
     $('msgInput').value = '';
-    setNote(r.queued ? r.reason : '');
+    setNote(r.note || r.reason || '');
   }));
   $('msgInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('sendBtn').click();
@@ -257,9 +288,27 @@
     $('devPanel').hidden = true;
     $('devConfirm').checked = false;
   }));
-  $('stopBtn').addEventListener('click', () => act(async () => {
-    if (!confirm('Claude에게 개발 중지를 요청할까요? 실제 종료는 Claude 보고로 확인됩니다.')) return;
-    await api('/api/dev/stop', { method: 'POST' });
+  // 스탑은 확인창 없이 즉시 보낸다(되돌리기: 새 메시지나 '토론 계속'). 진행 중인 다른 동작과 무관하게 보낸다.
+  let stopping = false;
+  $('stopBtn').addEventListener('click', async () => {
+    if (stopping) return;
+    stopping = true;
+    $('stopBtn').disabled = true;
+    try {
+      const r = await api('/api/stop', { method: 'POST' });
+      setNote(r.already ? '이미 스탑 상태입니다.' : r.kind === 'dev'
+        ? (r.execUnconfirmed ? '개발을 스탑했습니다. Claude 실제 실행 종료는 아직 확인되지 않았습니다.' : '개발을 스탑했습니다.')
+        : '스탑했습니다. 서버의 자동 진행이 멈췄습니다.');
+    } catch (err) {
+      setNote(err.message, true);
+    } finally {
+      stopping = false;
+      startPolling();
+    }
+  });
+  $('devEndBtn').addEventListener('click', () => act(async () => {
+    if (!confirm('Claude 터미널에서 실행이 끝난 것을 직접 확인했나요? 확인하면 새 개발을 시작할 수 있게 됩니다.')) return;
+    await api('/api/dev/confirm-ended', { method: 'POST', body: { confirm: true } });
   }));
 
   updateSessionBox();
