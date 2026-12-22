@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const LABELS = { user: '사용자', system: '서버', gpt: 'GPT(Codex)', claude: 'Claude', antigravity: '안티그래비티' };
   // sent는 Orca 전송 접수일 뿐 상대가 읽었다는 뜻이 아니다(허위 읽음 표시 금지)
-  const SLOT_TEXT = { pending: '전송 준비', sent: '전달 접수·답장 대기', answered: '발언함', timeout: '미응답', failed: '전송 실패', cancelled: '취소됨' };
+  const SLOT_TEXT = { pending: '전송 준비', sent: '전달 접수·답장 대기', answered: '답함', timeout: '미응답', failed: '전송 실패', cancelled: '취소됨' };
 
   let token = null; // 메모리에만 보관
   let expiresAt = 0;
@@ -177,15 +177,17 @@
     if (turns.length) {
       // 열린 차례마다 세 CLI 상태를 병렬로 보여 준다
       const lines = turns.map((t) => {
-        const parts = t.slots.map((x) => {
-          let p = `${x.label} ${SLOT_TEXT[x.status] || x.status}`;
+        const parts = t.slots.filter((x) => x.round === t.round || x.status === 'sent').map((x) => {
+          const st = x.status === 'answered' && (x.verdict === 'pass' || x.verdict === 'repeat') ? '대기(새 내용 없음)' : (SLOT_TEXT[x.status] || x.status);
+          let p = `${x.label} ${st}`;
           if (x.status === 'sent' && x.deadline) {
             const left = Math.max(0, Math.round((x.deadline - s.now) / 1000));
             p += `(${Math.floor(left / 60)}분 ${left % 60}초)`;
           }
           return p;
         });
-        return `${t.kind === 'dev' ? '개발' : '토론'} T${t.id}: ${parts.join(' · ')}`;
+        const rnd = t.kind === 'dev' ? '' : t.round ? ` 후속 ${t.round}/${t.maxRounds}` : ' 첫 의견';
+        return `${t.kind === 'dev' ? '개발' : '토론'} T${t.id}${rnd}${t.superseded ? '(새 발언 우선·후속 중단)' : ''}: ${parts.join(' · ')}`;
       });
       if (s.queued) lines.push(`대기 중인 내 메시지 ${s.queued}개`);
       ti.textContent = lines.join('\n');
@@ -213,7 +215,18 @@
       if (m.kind === 'dev_report') meta.append(el('span', 'tag', '개발 보고'));
       if (m.late) meta.append(el('span', 'tag late', '지연 도착'));
       if (m.afterStop) meta.append(el('span', 'tag late', '중지 후 도착'));
-      box.append(meta, el('div', 'body', m.body));
+      if (m.flag === 'superseded') meta.append(el('span', 'tag late', '이전 주제 후속'));
+      if (m.flag === 'unlinked') meta.append(el('span', 'tag late', '근거 발언 미지정'));
+      if (m.meta?.refs?.length) meta.append(el('span', 'tag', `↪ ${m.meta.refs.map((r) => `#${r}`).join(' ')}${m.meta.change ? ` · ${m.meta.change}` : ''}`));
+      meta.append(el('span', 'msgid', `#${m.id}`));
+      if (m.flag === 'suppressed') {
+        // 반복·복붙은 새 발언으로 세지 않고 접어 둔다(내용은 보존)
+        const d = el('details', 'body folded');
+        d.append(el('summary', '', '반복이라 접음 (새 발언 아님)'), el('div', '', m.body));
+        box.append(meta, d);
+      } else {
+        box.append(meta, el('div', 'body', m.body));
+      }
       tl.append(box);
       lastId = Math.max(lastId, m.id);
     }
