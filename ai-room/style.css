@@ -95,7 +95,7 @@ label.check input { width: auto; margin-top: 4px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .dot.on { background: #2e9d55; }
 .dot.off { background: var(--danger); }
-.turninfo { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.turninfo { font-size: 13px; color: var(--muted); margin-bottom: 6px; white-space: pre-line; }
 
 .timeline {
   flex: 1; overflow-y: auto; min-height: 200px;
@@ -113,6 +113,9 @@ label.check input { width: auto; margin-top: 4px; }
 .msg.dev_report { border: 2px solid var(--danger); }
 .tag { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); }
 .tag.late { color: var(--warn); border-color: var(--warn); }
+.haltbox { border: 1px solid var(--danger); border-radius: 10px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
+.haltbox p { margin: 0 0 6px; white-space: pre-line; }
+.haltbox p:last-child { margin-bottom: 0; }
 .empty { color: var(--muted); text-align: center; margin: 24px 0; }
 
 .composer { display: flex; gap: 8px; align-items: flex-end; }
