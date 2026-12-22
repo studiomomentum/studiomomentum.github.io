@@ -36,7 +36,11 @@
       <section class="actions">
         <button id="continueBtn">토론 계속</button>
         <button id="devOpenBtn">개발 전환…</button>
-        <button id="stopBtn" class="danger" hidden>중지 요청</button>
+        <button id="stopBtn" class="danger" title="토론·개발 공통: 서버의 후속 발언과 대기열 자동진행을 즉시 멈춥니다">■ 스탑</button>
+      </section>
+      <section id="haltBox" class="haltbox" hidden>
+        <p id="haltText"></p>
+        <button id="devEndBtn" hidden>Claude 종료 확인함</button>
       </section>
 
       <section id="devPanel" class="devpanel" hidden>
