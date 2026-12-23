@@ -24,6 +24,23 @@
 
   <div class="layout">
     <main id="panelChat" class="panel chat" hidden>
+      <section class="roombar" aria-label="주제별 방">
+        <label class="roompick"><span class="sr">방 선택</span>
+          <select id="roomSelect" aria-label="방 선택"></select>
+        </label>
+        <button id="roomRenameBtn" title="이 방의 제목을 바꿉니다">제목 수정</button>
+        <button id="roomNewBtn" title="새 주제 방을 만듭니다(토론은 메시지를 보내야 시작)">＋ 새 방</button>
+      </section>
+      <form id="roomForm" class="roomform" hidden novalidate>
+        <label id="roomFormLabel" for="roomTitleInput">새 방 제목</label>
+        <div class="row">
+          <input id="roomTitleInput" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="1~60자">
+          <button id="roomSaveBtn" class="primary" type="submit">저장</button>
+          <button id="roomCancelBtn" type="button">취소</button>
+        </div>
+        <p id="roomFormMsg" class="note" role="status"></p>
+      </form>
+      <h2 id="roomTitle" class="sr"></h2>
       <section class="agents" id="agents" aria-label="참가 CLI 상태"></section>
       <div id="turnInfo" class="turninfo" hidden></div>
       <section id="timeline" class="timeline" aria-live="polite"></section>
@@ -36,7 +53,7 @@
       <section class="actions">
         <button id="continueBtn">토론 계속</button>
         <button id="devOpenBtn">개발 전환…</button>
-        <button id="stopBtn" class="danger" title="토론·개발 공통: 서버의 후속 발언과 대기열 자동진행을 즉시 멈춥니다">■ 스탑</button>
+        <button id="stopBtn" class="danger" title="모든 방의 토론·개발 공통: 서버의 후속 발언과 대기열 자동진행을 즉시 멈춥니다">■ 전체 스탑</button>
       </section>
       <section id="haltBox" class="haltbox" hidden>
         <p id="haltText"></p>

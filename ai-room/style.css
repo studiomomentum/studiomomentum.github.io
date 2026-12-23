@@ -87,6 +87,23 @@ label.check input { width: auto; margin-top: 4px; }
 .login { width: 100%; }
 .login h2, .devpanel h2 { font-size: 16px; margin: 4px 0 8px; }
 
+/* 주제별 방: 제목이 주 표시. 좁은 화면(390)에서는 선택 상자가 한 줄을 차지하고 버튼이 옆/아래로 접힌다 */
+.roombar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.roompick { flex: 1 1 180px; margin: 0; min-width: 0; font-weight: 600; }
+.roompick select {
+  width: 100%; min-height: 40px; font: inherit; font-weight: 700; color: inherit;
+  border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 8px 10px;
+  text-overflow: ellipsis;
+}
+.roombar button { flex: 0 0 auto; padding: 8px 10px; }
+.roomform { margin: 0 0 8px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.roomform label { margin: 0 0 6px; }
+.roomform .row { display: flex; gap: 6px; align-items: center; }
+.roomform input { flex: 1 1 auto; min-width: 0; }
+.roomform button { flex: 0 0 auto; }
+.roomform .note { margin: 6px 0 0; }
+.roomform .note:empty { display: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .agents { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .agent {
   font-size: 12px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
