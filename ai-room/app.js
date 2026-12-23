@@ -203,8 +203,10 @@
     roomId = id;
     store('airoom.room', String(id));
     $('timeline').textContent = '';
+    stickBottom = true; // 새 방은 맨 아래(최신)부터
     $('turnInfo').hidden = true;
     $('msgInput').value = drafts.get(id) || '';
+    fitInput();
     $('devPanel').hidden = true;
     const sel = $('roomSelect');
     if ([...sel.options].some((o) => Number(o.value) === id)) sel.value = String(id);
@@ -321,7 +323,6 @@
       chip.title = a.connError || '';
       agents.append(chip);
     }
-    if (!s.serverHandle) agents.append(el('span', 'agent', '⚠ 서버가 Orca 터미널 밖에서 실행 중: CLI 통신 불가'));
 
     // 차례 정보
     const ti = $('turnInfo');
@@ -355,7 +356,13 @@
       ti.hidden = false;
       ti.textContent = `개발 진행 중: 다른 방 '${s.dev.roomTitle}' (D${s.dev.id}). 이 방의 발언은 공통 맥락으로만 전달되고 자동 후속은 열리지 않습니다.${ti.textContent ? `\n${ti.textContent}` : ''}`;
     }
-    if (s.lastError) { ti.hidden = false; ti.textContent += `${ti.textContent ? ' · ' : ''}서버 처리 오류: ${s.lastError}`; }
+    renderStatusSummary(s, turns);
+    // 접힌 상태에서도 보여야 하는 경고(상태 상자 밖)
+    const alerts = [];
+    if (!s.serverHandle) alerts.push('⚠ 서버가 Orca 터미널 밖에서 실행 중: CLI 통신 불가');
+    if (s.lastError) alerts.push(`서버 처리 오류: ${s.lastError}`);
+    $('alertBox').textContent = alerts.join('\n');
+    $('alertBox').hidden = !alerts.length;
 
     // 메시지
     const tl = $('timeline');
@@ -403,6 +410,23 @@
     $('devStartBtn').disabled = !el2.ok || busy;
   }
 
+  // 접힌 상태 상자의 한 줄 요약. details 요소는 다시 만들지 않으므로 폴링 중에도 펼침 상태가 유지된다.
+  function renderStatusSummary(s, turns) {
+    const ag = s.agents || [];
+    const on = ag.filter((a) => a.connected === true).length;
+    const parts = [`AI ${on}/${ag.length} 연결`];
+    if (ag.some((a) => a.connected === false)) parts.push('연결 끊김 있음');
+    const open = turns.flatMap((t) => t.slots).filter((x) => x.status === 'sent' || x.status === 'pending').length;
+    const last = turns.at(-1);
+    if (last) parts.push(last.kind === 'dev' ? '개발 진행 중' : last.round ? `후속 ${last.round}/${last.maxRounds}` : '첫 의견');
+    if (open) parts.push(`답장 대기 ${open}`);
+    if (turns.some((t) => t.slots.some((x) => x.status === 'timeout' || x.status === 'failed'))) parts.push('미응답·실패 있음');
+    if (s.mode === 'dev' && s.dev && !s.dev.sameRoom) parts.push(`다른 방 '${s.dev.roomTitle}' 개발 중`);
+    if (s.queued) parts.push(`대기 메시지 ${s.queued}`);
+    if (!turns.length && !s.queued) parts.push('진행 중 토론 없음');
+    $('statusSummary').textContent = parts.join(' · ');
+  }
+
   // 원격 수신 중지(서버 진행 멈춤)와 CLI 실제 실행 중단(미확인)을 구분해 보여 준다.
   function renderHalt(s, halted) {
     const d = s.dev;
@@ -434,6 +458,26 @@
     try { await fn(); } catch (err) { setNote(err.message, true); } finally { busy = false; startPolling(); }
   }
 
+  // ---------- 대화 영역 높이 변화 ----------
+  // 맨 아래를 읽고 있었다면 상태 펼침·입력창 커짐·패널 열림으로 높이가 바뀌어도 맨 아래를 유지한다.
+  // 위로 올려 읽는 중이면 위치를 건드리지 않는다.
+  const tlEl = $('timeline');
+  let stickBottom = true;
+  tlEl.addEventListener('scroll', () => { stickBottom = tlEl.scrollHeight - tlEl.scrollTop - tlEl.clientHeight < 80; });
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => { if (stickBottom) tlEl.scrollTop = tlEl.scrollHeight; }).observe(tlEl);
+  }
+
+  // 입력창: 기본 한 줄, 내용에 따라 최대 100px까지
+  const INPUT_MAX = 100;
+  function fitInput() {
+    const t = $('msgInput');
+    t.style.height = 'auto';
+    t.style.height = `${Math.min(t.scrollHeight, INPUT_MAX)}px`;
+    t.style.overflowY = t.scrollHeight > INPUT_MAX ? 'auto' : 'hidden';
+  }
+  $('msgInput').addEventListener('input', fitInput);
+
   // ---------- 동작 ----------
   $('sendBtn').addEventListener('click', () => act(async () => {
     const raw = $('msgInput').value;
@@ -443,7 +487,7 @@
     const r = await api('/api/messages', { method: 'POST', body: { text, roomId: room } });
     // 전송 중 방을 바꿨으면 새 방 입력창은 건드리지 않고, 보낸 방의 보관 문장만 지운다
     if (roomId === room) {
-      if ($('msgInput').value === raw) $('msgInput').value = '';
+      if ($('msgInput').value === raw) { $('msgInput').value = ''; fitInput(); }
     } else if (drafts.get(room) === raw) {
       drafts.delete(room);
     }

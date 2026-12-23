@@ -31,8 +31,13 @@
   }
 }
 * { box-sizing: border-box; }
+/* hidden 속성은 display를 지정한 클래스(.chat 등)보다 항상 우선한다 */
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
+  height: 100vh;
+  height: 100dvh; /* 모바일 주소창·키보드를 뺀 실제 높이(지원 브라우저) */
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
@@ -82,21 +87,21 @@ label.check input { width: auto; margin-top: 4px; }
 .tab.active { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 
 .layout { flex: 1; display: flex; min-height: 0; }
-.panel { padding: 12px 16px; }
+.panel { padding: 8px 10px; }
 .chat { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.login { width: 100%; }
+.login { width: 100%; overflow-y: auto; }
 .login h2, .devpanel h2 { font-size: 16px; margin: 4px 0 8px; }
 
 /* 주제별 방: 제목이 주 표시. 좁은 화면(390)에서는 선택 상자가 한 줄을 차지하고 버튼이 옆/아래로 접힌다 */
-.roombar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.roombar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
 .roompick { flex: 1 1 180px; margin: 0; min-width: 0; font-weight: 600; }
 .roompick select {
   width: 100%; min-height: 40px; font: inherit; font-weight: 700; color: inherit;
   border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 8px 10px;
   text-overflow: ellipsis;
 }
-.roombar button { flex: 0 0 auto; padding: 8px 10px; }
-.roomform { margin: 0 0 8px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.roombar button { flex: 0 0 auto; padding: 6px 10px; }
+.roomform { max-height: 45dvh; overflow-y: auto; margin: 0 0 6px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .roomform label { margin: 0 0 6px; }
 .roomform .row { display: flex; gap: 6px; align-items: center; }
 .roomform input { flex: 1 1 auto; min-width: 0; }
@@ -104,7 +109,12 @@ label.check input { width: auto; margin-top: 4px; }
 .roomform .note { margin: 6px 0 0; }
 .roomform .note:empty { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.agents { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+/* AI 상태: 기본 접힘, 요약 한 줄만 */
+.statusbox { margin-bottom: 4px; font-size: 13px; }
+.statusbox summary { color: var(--muted); cursor: pointer; padding: 2px 0; overflow-wrap: anywhere; }
+.statusbox[open] summary { margin-bottom: 4px; }
+.alertbox { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 4px 8px; margin-bottom: 4px; font-size: 13px; white-space: pre-line; }
+.agents { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .agent {
   font-size: 12px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
   display: flex; gap: 6px; align-items: center;
@@ -112,13 +122,13 @@ label.check input { width: auto; margin-top: 4px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .dot.on { background: #2e9d55; }
 .dot.off { background: var(--danger); }
-.turninfo { font-size: 13px; color: var(--muted); margin-bottom: 6px; white-space: pre-line; }
+.turninfo { font-size: 13px; color: var(--muted); margin-bottom: 2px; white-space: pre-line; }
 
 .timeline {
-  flex: 1; overflow-y: auto; min-height: 200px;
+  flex: 1; overflow-y: auto; min-height: 0; /* 남은 높이를 모두 대화에 */
   display: flex; flex-direction: column; gap: 8px; padding: 4px 0 8px;
 }
-.msg { padding: 8px 12px; border-radius: 12px; max-width: 92%; border: 1px solid var(--border); overflow-wrap: anywhere; }
+.msg { padding: 8px 12px; border-radius: 12px; max-width: min(96%, 1000px); border: 1px solid var(--border); overflow-wrap: anywhere; }
 .msg .meta { font-size: 12px; color: var(--muted); margin-bottom: 2px; display: flex; gap: 6px; flex-wrap: wrap; }
 .msg .meta b { color: var(--text); }
 .msg .body { white-space: pre-wrap; }
@@ -132,26 +142,39 @@ label.check input { width: auto; margin-top: 4px; }
 .tag.late { color: var(--warn); border-color: var(--warn); }
 .msgid { color: var(--muted); font-size: 11px; }
 .folded summary { color: var(--muted); font-size: 12px; cursor: pointer; }
-.haltbox { border: 1px solid var(--danger); border-radius: 10px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
+.haltbox { border: 1px solid var(--danger); border-radius: 10px; padding: 6px 10px; margin: 4px 0; font-size: 13px; }
 .haltbox p { margin: 0 0 6px; white-space: pre-line; }
 .haltbox p:last-child { margin-bottom: 0; }
 .empty { color: var(--muted); text-align: center; margin: 24px 0; }
 
 .composer { display: flex; gap: 8px; align-items: flex-end; }
-.composer textarea { flex: 1; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; padding-bottom: env(safe-area-inset-bottom); }
-.note { color: var(--muted); font-size: 13px; margin: 6px 0; min-height: 1em; }
+.composer textarea { flex: 1; min-height: 40px; max-height: 100px; resize: none; overflow-y: hidden; padding: 8px 12px; }
+.composer button { min-height: 40px; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-bottom: env(safe-area-inset-bottom); }
+.actions button { min-height: 36px; padding: 6px 12px; }
+.note { color: var(--muted); font-size: 13px; margin: 4px 0; }
+.note:empty { display: none; } /* 빈 안내는 공간을 차지하지 않는다 */
 .note.err { color: var(--danger); }
 .small { font-size: 12px; }
-.devpanel { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 12px; margin-top: 10px; }
+.devpanel { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 10px; margin-top: 6px; max-height: 45dvh; overflow-y: auto; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* 넓은 화면: 대화 + 한쪽 로그인 패널 */
-@media (min-width: 900px) {
-  .tabs { display: none; }
-  .panel[hidden] { display: block; }
-  .chat[hidden] { display: flex; }
-  .login { width: 320px; border-left: 1px solid var(--border); background: var(--surface); }
-  body { height: 100vh; }
-  .layout { overflow: hidden; }
+/* 모든 폭에서 탭으로 대화/로그인을 전환한다(로그인 상시 사이드바 없음). 대화는 전체 너비 */
+
+/* 좁은 폭: 방 버튼은 아이콘만(aria-label·title 유지), iOS 확대 방지를 위해 입력 16px */
+@media (max-width: 480px) {
+  .roombar .lbl { display: none; }
+  .composer textarea, .roomform input { font-size: 16px; }
+}
+
+/* 낮은 높이(가로 모드 등): 머리글 축소 */
+@media (max-height: 500px) {
+  .brand h1 { display: none; }
+  .topbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+  .tab { min-height: 30px; padding: 3px 10px; }
+  .panel { padding: 4px 10px; }
+  .roombar { margin-bottom: 4px; }
+  .roompick select, .roombar button { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+  .actions { margin-top: 4px; }
+  .roomform, .devpanel { max-height: 40dvh; }
 }

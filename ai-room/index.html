@@ -28,8 +28,8 @@
         <label class="roompick"><span class="sr">방 선택</span>
           <select id="roomSelect" aria-label="방 선택"></select>
         </label>
-        <button id="roomRenameBtn" title="이 방의 제목을 바꿉니다">제목 수정</button>
-        <button id="roomNewBtn" title="새 주제 방을 만듭니다(토론은 메시지를 보내야 시작)">＋ 새 방</button>
+        <button id="roomRenameBtn" aria-label="방 제목 수정" title="이 방의 제목을 바꿉니다"><span aria-hidden="true">✎</span><span class="lbl"> 제목 수정</span></button>
+        <button id="roomNewBtn" aria-label="새 방 만들기" title="새 주제 방을 만듭니다(토론은 메시지를 보내야 시작)"><span aria-hidden="true">＋</span><span class="lbl"> 새 방</span></button>
       </section>
       <form id="roomForm" class="roomform" hidden novalidate>
         <label id="roomFormLabel" for="roomTitleInput">새 방 제목</label>
@@ -41,12 +41,16 @@
         <p id="roomFormMsg" class="note" role="status"></p>
       </form>
       <h2 id="roomTitle" class="sr"></h2>
-      <section class="agents" id="agents" aria-label="참가 CLI 상태"></section>
-      <div id="turnInfo" class="turninfo" hidden></div>
+      <details id="statusBox" class="statusbox">
+        <summary id="statusSummary">AI 상태</summary>
+        <section class="agents" id="agents" aria-label="참가 CLI 상태"></section>
+        <div id="turnInfo" class="turninfo" hidden></div>
+      </details>
+      <div id="alertBox" class="alertbox" role="alert" hidden></div>
       <section id="timeline" class="timeline" aria-live="polite"></section>
 
       <section class="composer">
-        <textarea id="msgInput" rows="2" maxlength="4000" placeholder="토론 주제나 의견을 입력하세요"></textarea>
+        <textarea id="msgInput" rows="1" maxlength="4000" placeholder="토론 주제나 의견을 입력하세요"></textarea>
         <button id="sendBtn" class="primary">보내기</button>
       </section>
       <div id="composerNote" class="note"></div>
