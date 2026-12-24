@@ -2,32 +2,37 @@
   'use strict';
 
   /**
-   * 상태 조회기(DISC-005·006). 한 번에 하나만 조회하고, 방 전환·로그아웃 때 세대(gen)를 올려
-   * 이전 세대·다른 방의 응답은 버린다. 이미 받은 메시지 id는 다시 넘기지 않는다(멱등 표시).
-   * 진행 중 조회가 있을 때 새 조회 요청이 오면 그 조회가 끝난 직후 한 번 더 조회한다(새 방 조회 보장).
-   * 옛 세대의 완료 처리는 타이머를 새로 걸지 않고 새 세대 조회만 시작한다(타이머 중복 방지).
+   * 상태 조회기(DISC-005·006·009). 한 번에 하나만 조회하고, 방 전환·로그인·로그아웃(start/stop) 때 세대를 올린다.
+   * start/stop은 진행 중 요청을 AbortSignal로 취소하고 그 요청을 '현재 요청'에서 즉시 뗀다.
+   * 그래서 옛 요청이 영원히 끝나지 않아도 새 세대 조회가 곧바로 시작되고, 옛 요청의 완료 처리는
+   * 자기 요청이 현재 요청일 때만 inflight·타이머를 건드린다(새 세대 상태를 덮지 않음).
+   * 같은 세대에서 조회 중에 다시 요청(kick)이 오면 끝난 직후 한 번 더 조회한다. 받은 메시지 id는 다시 넘기지 않는다.
    */
   function createPoller({ fetchState, onState, onError, delay, setTimer = setTimeout, clearTimer = clearTimeout }) {
     let gen = 0;
     let room = null;
     let lastId = 0;
     let seen = new Set();
-    let inflight = false;
+    let current = null; // { gen, ctrl }: 지금 세대의 진행 중 요청
     let again = false;
     let timer = null;
     let active = false;
     const clear = () => { if (timer) { clearTimer(timer); timer = null; } };
+    const cancelCurrent = () => {
+      if (current) { try { current.ctrl?.abort(); } catch { /* ignore */ } current = null; }
+    };
     async function run() {
       if (!active) return;
-      if (inflight) { again = true; return; }
+      if (current) { again = true; return; }
       clear();
-      inflight = true;
+      const req = { gen, ctrl: typeof AbortController === 'function' ? new AbortController() : null };
+      current = req;
       again = false;
-      const myGen = gen;
       const myRoom = room;
+      const live = () => current === req && req.gen === gen && active;
       try {
-        const s = await fetchState(myRoom, lastId);
-        if (myGen === gen && active && (!s.room || s.room.id === myRoom)) {
+        const s = await fetchState(myRoom, lastId, req.ctrl?.signal);
+        if (live() && (!s.room || s.room.id === myRoom)) {
           const fresh = [];
           for (const m of s.messages || []) {
             if (m.roomId !== undefined && m.roomId !== myRoom) continue;
@@ -39,24 +44,52 @@
           onState(s, fresh, myRoom);
         }
       } catch (e) {
-        if (myGen === gen && active) onError(e, myRoom);
+        if (live()) onError(e, myRoom);
       } finally {
-        inflight = false;
-        if (active) {
-          if (again || myGen !== gen) run();
-          else { clear(); timer = setTimer(run, delay()); }
+        if (current === req) { // 취소된 옛 요청은 새 세대의 inflight·타이머를 건드리지 않는다
+          current = null;
+          if (active) {
+            if (again) run();
+            else { clear(); timer = setTimer(run, delay()); }
+          }
         }
       }
     }
     return {
-      start(r) { gen += 1; active = true; room = r; lastId = 0; seen = new Set(); clear(); run(); },
+      start(r) { gen += 1; cancelCurrent(); active = true; room = r; lastId = 0; seen = new Set(); again = false; clear(); run(); },
       kick() { if (active) { clear(); run(); } },
-      stop() { gen += 1; active = false; again = false; clear(); },
+      stop() { gen += 1; cancelCurrent(); active = false; again = false; clear(); },
       get room() { return room; },
       get active() { return active; },
-      get pending() { return { inflight, timer: !!timer }; },
+      get pending() { return { inflight: !!current, timer: !!timer }; },
     };
   }
+
+  /**
+   * 시간 제한·취소가 있는 fetch(DISC-009). 호출자 signal이 취소되면 AbortError를 그대로 던지고,
+   * 시간 제한에 걸리면 code='timeout', 연결 실패면 code='network' 오류를 던진다(비밀번호 오류와 구분).
+   */
+  async function fetchWithTimeout(fetchImpl, url, opts, { signal, timeoutMs = 15000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timedOut = false;
+    const onAbort = () => ctrl?.abort();
+    if (signal) {
+      if (signal.aborted) throw Object.assign(new Error('요청이 취소되었습니다.'), { name: 'AbortError', code: 'aborted' });
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const t = setTimer(() => { timedOut = true; ctrl?.abort(); }, timeoutMs);
+    try {
+      return await fetchImpl(url, { ...opts, signal: ctrl?.signal });
+    } catch (e) {
+      if (timedOut) throw Object.assign(new Error(`서버 응답이 ${Math.round(timeoutMs / 1000)}초 안에 오지 않았습니다. 연결 상태를 확인하고 다시 시도하세요.`), { code: 'timeout' });
+      if (signal?.aborted) throw Object.assign(new Error('요청이 취소되었습니다.'), { name: 'AbortError', code: 'aborted' });
+      throw Object.assign(new Error('서버에 연결할 수 없습니다. 서버 주소와 인터넷 연결을 확인하세요.'), { code: 'network', cause: e });
+    } finally {
+      clearTimer(t);
+      signal?.removeEventListener?.('abort', onAbort);
+    }
+  }
+  window.AIROOM_fetchWithTimeout = fetchWithTimeout; // 테스트용
   window.AIROOM_createPoller = createPoller; // 테스트용 노출(브라우저 밖에서는 여기서 끝)
   if (!window.document) return;
 
@@ -91,18 +124,13 @@
   $('apiBase').value = apiBase;
 
   // ---------- API ----------
-  async function api(path, { method = 'GET', body } = {}) {
+  async function api(path, { method = 'GET', body, signal } = {}) {
     const headers = { 'Content-Type': 'application/json' };
     const tok = token; // 이 요청이 쓴 세션. 예전 세션의 401이 새 로그인을 로그아웃시키지 않게 비교한다.
     if (tok) headers.Authorization = `Bearer ${tok}`;
-    let res;
-    try {
-      res = await fetch(apiBase + path, {
-        method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'omit', cache: 'no-store',
-      });
-    } catch {
-      throw new Error('서버에 연결할 수 없습니다. 서버 주소와 실행 상태를 확인하세요.');
-    }
+    const res = await fetchWithTimeout(fetch, apiBase + path, {
+      method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'omit', cache: 'no-store',
+    }, { signal, timeoutMs: 15000 });
     let data = {};
     try { data = await res.json(); } catch { /* ignore */ }
     if (res.status === 401 && tok && tok === token && path !== '/api/login') {
@@ -141,6 +169,9 @@
       expiresAt = r.expiresAt;
       $('password').value = '';
       setLoginMsg('');
+      state = null;
+      $('modeBadge').className = 'badge badge-off';
+      $('modeBadge').textContent = '로그인됨 · 연결 중'; // 첫 상태를 받으면 토론/개발 표시로 바뀐다
       updateSessionBox();
       showTab('chat');
       enterRoom(roomId);
@@ -181,7 +212,7 @@
 
   // ---------- 폴링 ----------
   const poller = createPoller({
-    fetchState: (room, after) => api(`/api/state?roomId=${room}&after=${after}`),
+    fetchState: (room, after, signal) => api(`/api/state?roomId=${room}&after=${after}`, { signal }),
     onState: (s, fresh, room) => {
       if (room !== roomId) return;
       state = s;
@@ -189,7 +220,8 @@
       setNote('');
     },
     onError: (err, room) => {
-      if (!token) return;
+      if (!token || err.name === 'AbortError') return;
+      if (!state) { $('modeBadge').className = 'badge badge-off'; $('modeBadge').textContent = '로그인됨 · 연결 재시도 중'; }
       if (err.status === 404 && room !== 1) { setNote('선택한 방이 없어 기존 대화로 돌아갑니다.', true); switchRoom(1); return; }
       setNote(err.message, true);
     },
