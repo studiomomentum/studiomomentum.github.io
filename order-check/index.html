@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>발주서 정리기 · 붙여넣으면 주문표와 확인할 점</title>
+<meta name="description" content="메일·카톡·엑셀 발주 내용을 붙여넣으면 품목·수량·단가·납기 표를 만들고 누락·불일치를 표시합니다. 입력 내용은 브라우저 밖으로 전송되지 않습니다.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>발주서 정리기 <span class="beta">시험판</span></h1>
+  <p class="lead">메일·카톡·엑셀에서 복사한 발주 내용을 붙여넣으세요. 주문표를 만들고, 빠지거나 맞지 않는 곳을 표시합니다.</p>
+  <p class="privacy">🔒 입력 내용은 이 브라우저 안에서만 처리하며 서버로 보내지 않습니다. 저장도 하지 않습니다.</p>
+</header>
+
+<main>
+  <section class="card" aria-labelledby="inTitle">
+    <h2 id="inTitle">1. 발주 내용 붙여넣기</h2>
+    <textarea id="src" rows="9" spellcheck="false" placeholder="예)
+1. A4 복사용지 20박스 단가 25,000원
+2. 볼펜 200개 @300
+납기: 12월 30일
+합계: 560,000원"></textarea>
+    <div class="row">
+      <button id="runBtn" class="primary" type="button">정리하기</button>
+      <label class="filebtn">파일 열기 (.txt .csv .tsv)<input id="fileIn" type="file" accept=".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values"></label>
+      <button id="clearBtn" type="button">지우기</button>
+      <label class="year">연도 없는 날짜 기준 <input id="refYear" type="number" min="2000" max="2100" inputmode="numeric"></label>
+    </div>
+    <details class="samples">
+      <summary>예시로 해 보기</summary>
+      <div class="row" id="sampleBtns"></div>
+    </details>
+    <p class="hint">지원: 메일·메신저 글, 엑셀 표 복사(머리글 포함), CSV. PDF는 뷰어에서 글자를 복사해 붙여넣으세요. 스캔본(이미지)·HWP 파일은 아직 읽지 못합니다.</p>
+  </section>
+
+  <section class="card" id="outCard" hidden aria-labelledby="outTitle">
+    <h2 id="outTitle">2. 주문표</h2>
+    <div id="summary" class="summary" role="status"></div>
+    <ul id="globalIssues" class="issues"></ul>
+    <div class="tablewrap">
+      <table id="tbl">
+        <thead><tr><th>#</th><th>품목</th><th>수량</th><th>단위</th><th>단가</th><th>금액</th><th>납기</th><th>원문</th><th>확인할 점</th><th><span class="sr">삭제</span></th></tr></thead>
+        <tbody></tbody>
+        <tfoot><tr><td colspan="5" class="r">품목 금액 합</td><td id="sumCell" class="r"></td><td colspan="4"></td></tr></tfoot>
+      </table>
+    </div>
+    <p class="hint">표의 칸은 바로 고칠 수 있습니다. 고치면 확인할 점을 다시 계산합니다.</p>
+    <div class="row">
+      <button id="addRowBtn" type="button">＋ 품목 추가</button>
+      <button id="csvBtn" class="primary" type="button">CSV 내려받기</button>
+      <button id="copyBtn" type="button">엑셀용 복사</button>
+      <span id="copyMsg" class="note" role="status"></span>
+    </div>
+  </section>
+
+  <section class="card" id="linesCard" hidden aria-labelledby="linesTitle">
+    <h2 id="linesTitle">3. 원문 대조</h2>
+    <p class="hint">
+      <span class="lg item">표에 들어감</span>
+      <span class="lg unparsed">표에 못 넣음: 확인 필요</span>
+      <span class="lg meta">납기·합계</span>
+      <span class="lg ignored">인사·안내</span>
+    </p>
+    <ol id="lines" class="lines"></ol>
+  </section>
+
+  <section class="card plan" aria-labelledby="planTitle">
+    <h2 id="planTitle">쓸 만하셨나요?</h2>
+    <p>지금은 무료 시험판입니다. 실제 업무에 쓰실지 알려 주시면 다음 기능의 순서를 정하는 데 씁니다.</p>
+    <div class="plans">
+      <div class="p"><h3>무료</h3><ul><li>한 건씩 붙여넣기</li><li>주문표·확인할 점</li><li>CSV·엑셀 복사</li></ul></div>
+      <div class="p"><h3>업무용 <small>(가격 미정·준비 중)</small></h3><ul><li>여러 발주서 한 번에 처리</li><li>거래처별 양식·품목명 기억</li><li>우리 회사 품목 코드로 자동 변환</li><li>PDF 파일 바로 읽기</li></ul></div>
+    </div>
+    <fieldset class="survey">
+      <legend>관심 표시 (선택)</legend>
+      <label><input type="radio" name="want" value="지금 바로 업무에 쓰고 싶음"> 지금 바로 업무에 쓰고 싶음</label>
+      <label><input type="radio" name="want" value="업무용 기능이 생기면 유료로 쓸 의향 있음"> 업무용 기능이 생기면 유료로 쓸 의향 있음</label>
+      <label><input type="radio" name="want" value="무료라면 가끔 쓰겠음"> 무료라면 가끔 쓰겠음</label>
+      <label><input type="radio" name="want" value="필요 없음"> 필요 없음</label>
+      <label class="wide">한 달 발주서 처리 건수 <input id="monthly" type="text" maxlength="20" placeholder="예: 200건"></label>
+      <label class="wide">아쉬운 점·필요한 기능 <textarea id="wish" rows="2" maxlength="500"></textarea></label>
+      <div class="row">
+        <button id="makeMsgBtn" type="button">보낼 내용 만들기</button>
+        <a id="mailLink" class="btnlink" hidden>메일로 보내기</a>
+      </div>
+      <pre id="interestMsg" class="msgbox" hidden></pre>
+      <p class="hint" id="contactHint">이 버튼은 아무것도 전송하지 않습니다. 만든 내용을 복사해 안내받은 연락처로 보내 주세요.</p>
+    </fieldset>
+  </section>
+</main>
+<footer class="foot">발주서 정리기 시험판 · 결과는 반드시 원문과 대조해 확인하세요. 자동 정리는 틀릴 수 있습니다.</footer>
+<script src="config.js"></script>
+<script src="parser.js"></script>
+<script src="samples.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
