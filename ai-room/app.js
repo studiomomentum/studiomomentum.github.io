@@ -141,16 +141,22 @@
   }
 
   // ---------- 탭 ----------
+  let currentTab = 'login';
+  const TABS = { chat: ['tabChat', 'panelChat'], dev: ['tabDev', 'panelDev'], login: ['tabLogin', 'panelLogin'] };
   function showTab(name) {
-    const chat = name === 'chat';
-    $('panelChat').hidden = !chat;
-    $('panelLogin').hidden = chat;
-    $('tabChat').classList.toggle('active', chat);
-    $('tabLogin').classList.toggle('active', !chat);
-    $('tabChat').setAttribute('aria-selected', String(chat));
-    $('tabLogin').setAttribute('aria-selected', String(!chat));
+    currentTab = name;
+    for (const [k, [tab, panel]] of Object.entries(TABS)) {
+      $(panel).hidden = k !== name;
+      $(tab).classList.toggle('active', k === name);
+      $(tab).setAttribute('aria-selected', String(k === name));
+    }
+    // 개발 보기는 탭이 열려 있을 때만 조회한다
+    if (name === 'dev' && token) devPoller.start(roomId);
+    else devPoller.stop();
+    if (name === 'dev' && !token) $('devViewMsg').textContent = '로그인이 필요합니다. 로그인 탭에서 로그인하세요.';
   }
   $('tabChat').addEventListener('click', () => showTab('chat'));
+  $('tabDev').addEventListener('click', () => showTab('dev'));
   $('tabLogin').addEventListener('click', () => showTab('login'));
 
   // ---------- 로그인 ----------
@@ -192,6 +198,7 @@
     expiresAt = 0;
     state = null;
     poller.stop();
+    resetDevView();
     updateSessionBox();
     setLoginMsg(msg || '');
     $('modeBadge').className = 'badge badge-off';
@@ -243,6 +250,8 @@
     const sel = $('roomSelect');
     if ([...sel.options].some((o) => Number(o.value) === id)) sel.value = String(id);
     poller.start(id); // 새 세대: 이전 방 응답은 버려진다
+    resetDevView(); // 다른 방의 개발 본문·미리보기를 남기지 않는다
+    if (currentTab === 'dev') devPoller.start(id);
   }
 
   function switchRoom(id) {
@@ -542,26 +551,265 @@
   }));
   // 스탑은 확인창 없이 즉시 보낸다(되돌리기: 새 메시지나 '토론 계속'). 진행 중인 다른 동작과 무관하게 보낸다.
   let stopping = false;
-  $('stopBtn').addEventListener('click', async () => {
+  async function doStop(say) {
     if (stopping) return;
     stopping = true;
     $('stopBtn').disabled = true;
+    $('devStopBtn2').disabled = true;
     try {
       const r = await api('/api/stop', { method: 'POST', body: { roomId } });
-      setNote(r.already ? '이미 전체 스탑 상태입니다.' : r.devId
+      say(r.already ? '이미 전체 스탑 상태입니다.' : r.devId
         ? (r.execUnconfirmed ? '모든 방을 스탑했습니다(개발 포함). Claude 실제 실행 종료는 아직 확인되지 않았습니다.' : '모든 방을 스탑했습니다(개발 포함).')
         : '모든 방을 스탑했습니다. 서버의 자동 진행이 멈췄습니다.');
     } catch (err) {
-      setNote(err.message, true);
+      say(err.message, true);
     } finally {
       stopping = false;
+      $('devStopBtn2').disabled = false;
       startPolling();
+      devPoller.kick();
     }
-  });
-  $('devEndBtn').addEventListener('click', () => act(async () => {
+  }
+  $('stopBtn').addEventListener('click', () => doStop(setNote));
+  $('devStopBtn2').addEventListener('click', () => doStop((t) => { $('devViewMsg').textContent = t; }));
+  const confirmEnded = () => act(async () => {
     if (!confirm('Claude 터미널에서 실행이 끝난 것을 직접 확인했나요? 확인하면 새 개발을 시작할 수 있게 됩니다.')) return;
     await api('/api/dev/confirm-ended', { method: 'POST', body: { confirm: true } });
-  }));
+    devPoller.kick();
+  });
+  $('devEndBtn').addEventListener('click', confirmEnded);
+  $('devEndBtn2').addEventListener('click', confirmEnded);
+
+  // ---------- 개발 보기(DISC-008) ----------
+  // 서버가 실제로 받은 사실만 시각·출처와 함께 보여 준다. 진척률·성공은 추정하지 않는다.
+  const DEV_STATUS = { running: '진행 중', reported: '완료 보고 수신', timeout: '시간 초과', failed: '전송 실패', stopped: '중지됨' };
+  const STAGE = { planning: '계획', coding: '코딩', testing: '테스트', blocked: '막힘' };
+  const EV_FLAG = { late: '지연 도착', after_stop: '중지 후 도착', superseded: '이전 주제 후 도착', after_report: '완료 보고 뒤 도착', invalid: '형식 오류' };
+  const RESULT = { pass: '통과', partial: '일부', fail: '실패' };
+  let devData = null;
+  let devSel = null; // 선택한 개발 id
+  let devSig = '';
+  let frameUrl = null;
+  let devMode = ['both', 'progress', 'preview'].includes(load('airoom.devMode')) ? load('airoom.devMode') : 'both';
+  $('devViewMode').value = devMode;
+  const fmtT = (t) => (t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+
+  const devPoller = createPoller({
+    fetchState: (room, _after, signal) => api(`/api/devs?roomId=${room}`, { signal }),
+    onState: (d, _fresh, room) => { if (room === roomId) renderDevView(d); },
+    onError: (err) => { if (token && err.name !== 'AbortError') $('devViewMsg').textContent = err.message; },
+    delay: () => (document.hidden ? 15000 : 4000),
+  });
+
+  function removeFrame() {
+    $('devFrameBox').textContent = '';
+    frameUrl = null;
+    $('devPreviewShow').hidden = false;
+    $('devPreviewHide').hidden = true;
+  }
+  // 미리보기 링크·안내를 초기 상태로: 다른 방·개발의 주소가 DOM에 남지 않게 href 속성까지 지운다
+  function clearPreview() {
+    removeFrame();
+    $('devPreviewOpen').removeAttribute('href');
+    $('devPreviewLinks').hidden = true;
+    $('devPreviewNone').hidden = false;
+  }
+  function resetDevView() {
+    devPoller.stop();
+    devData = null;
+    devSel = null;
+    devSig = '';
+    removeFrame();
+    $('devDetail').textContent = '';
+    $('devPick').textContent = '';
+    $('devBanner').textContent = '';
+    $('devViewMsg').textContent = '';
+    $('devPreview').hidden = true;
+    clearPreview();
+  }
+
+  function renderDevView(d) {
+    devData = d;
+    $('devViewMsg').textContent = '';
+    // 전역 배너: 다른 방 개발은 본문 없이 방 제목·번호만
+    const a = d.activeDev;
+    const parts = [];
+    if (a) parts.push(a.sameRoom ? `개발 D${a.id} ${DEV_STATUS[a.status] || a.status}(이 방)` : `다른 방 '${a.roomTitle}'에서 개발 D${a.id} ${DEV_STATUS[a.status] || a.status}`);
+    else parts.push('진행 중인 개발 없음');
+    if (a?.execUnconfirmed) parts.push('⚠ Claude 실제 실행 종료 미확인');
+    if (d.halt) parts.push('전체 스탑 상태');
+    $('devBanner').textContent = parts.join(' · ');
+    $('devBanner').classList.toggle('warn', !!(a?.execUnconfirmed || d.halt));
+    $('devEndBtn2').hidden = !a?.execUnconfirmed;
+    // 개발 선택
+    const pick = $('devPick');
+    const ids = d.devs.map((x) => x.id);
+    if (pick.dataset.sig !== ids.join(',')) {
+      pick.dataset.sig = ids.join(',');
+      pick.textContent = '';
+      for (const x of d.devs) {
+        const o = el('option', '', `D${x.id} · ${DEV_STATUS[x.status] || x.status} · ${fmtT(x.approvedAt)}`);
+        o.value = String(x.id);
+        pick.append(o);
+      }
+    }
+    if (!ids.includes(devSel)) { if (devSel !== null) removeFrame(); devSel = ids[0] ?? null; devSig = ''; }
+    if (devSel !== null) pick.value = String(devSel);
+    pick.hidden = !ids.length;
+    const dev = d.devs.find((x) => x.id === devSel) || null;
+    const sig = JSON.stringify([dev, devMode]);
+    if (sig !== devSig) { devSig = sig; renderDevDetail(dev); }
+    renderPreview(dev);
+    $('devRecordBox').hidden = !dev;
+  }
+
+  function line(dl, k, v) {
+    dl.append(el('dt', '', k));
+    dl.append(el('dd', '', v));
+  }
+
+  function renderDevDetail(dev) {
+    const box = $('devDetail');
+    box.textContent = '';
+    if (!dev) { box.append(el('p', 'note', '이 방에는 개발 기록이 없습니다.')); return; }
+    if (devMode === 'preview') return;
+    const plan = el('dl', 'devplan');
+    line(plan, '목표', dev.goal);
+    line(plan, '파일 범위', dev.files);
+    line(plan, '검증 방법', dev.verify);
+    line(plan, '담당', dev.assignee);
+    line(plan, '승인', `${fmtT(dev.approvedAt)} · ${dev.approvedBy} (근거 #${dev.discussionVersion}까지)`);
+    box.append(plan);
+
+    // 관측 상태: 단계별로 따로, 각 시각과 출처
+    const obs = el('ol', 'devobs');
+    const step = (name, text, cls = '') => { const li = el('li', cls); li.append(el('b', '', name), document.createTextNode(` ${text}`)); obs.append(li); };
+    const dsp = dev.dispatch;
+    step('전달', dsp ? (dsp.sentAt ? `Orca 전송 접수 ${fmtT(dsp.sentAt)} (상대가 읽었다는 뜻은 아님)` : (SLOT_TEXT[dsp.status] || dsp.status)) : '전송 기록 없음');
+    const okProg = dev.progress.filter((e) => e.flag !== 'invalid');
+    step('진행 보고', dev.progress.length
+      ? `${okProg.length}건${dev.progress.length > okProg.length ? ` (+형식 오류 ${dev.progress.length - okProg.length})` : ''} · 마지막 ${fmtT(dev.progress.at(-1).createdAt)} · 담당 자기 보고`
+      : '중간 진행 기록 없음(이 기능 이전 개발이거나 보고가 오지 않음)');
+    const rep = dev.reports.at(-1);
+    step('완료 보고', rep ? `수신 ${fmtT(rep.createdAt)} · 메시지 #${rep.messageId}${rep.flag ? ` (${EV_FLAG[rep.flag] || rep.flag})` : ''} · 완료 보고는 실제 동작 확인이 아닙니다` : '아직 없음');
+    const v = dev.verifies.at(-1);
+    step('실제 동작 확인', v ? `${RESULT[v.data.result] || v.data.result} · ${fmtT(v.createdAt)} · 로그인 사용자 기록` : '미기록', v?.data.result === 'pass' ? 'ok' : v ? 'warn' : '');
+    const dp = dev.deploys.at(-1);
+    step('온라인 반영', dp ? `${RESULT[dp.data.result] || dp.data.result} · ${fmtT(dp.createdAt)}${dp.data.url ? ` · ${dp.data.url}` : ''} · 로그인 사용자 기록` : '미기록');
+    const st = [DEV_STATUS[dev.status] || dev.status];
+    if (dev.stopRequestedAt) st.push(`스탑 ${fmtT(dev.stopRequestedAt)}`);
+    if (dev.finishedAt) st.push(`종료 ${fmtT(dev.finishedAt)}`);
+    if (dev.execUnconfirmed) st.push('Claude 실제 실행 종료 미확인');
+    step('개발 상태', st.join(' · '), dev.execUnconfirmed ? 'warn' : '');
+    box.append(obs);
+
+    // 진행 보고 카드
+    if (dev.progress.length) {
+      const sec = el('section', 'devprog');
+      sec.append(el('h3', '', '진행 보고 (담당 자기 보고)'));
+      for (const e of dev.progress) {
+        const c = el('div', `progcard${e.flag === 'invalid' ? ' invalid' : ''}`);
+        const head = `${fmtT(e.createdAt)} · ${e.flag === 'invalid' ? '형식 오류' : (STAGE[e.data.stage] || e.data.stage)}${e.flag && e.flag !== 'invalid' ? ` · ${EV_FLAG[e.flag] || e.flag}` : ''}`;
+        c.append(el('div', 'meta', head));
+        if (e.flag === 'invalid') c.append(el('p', '', `보고 형식이 맞지 않아 내용을 표시하지 않습니다: ${e.data.error || ''}`));
+        else {
+          c.append(el('p', '', e.data.summary));
+          if (e.data.files?.length) c.append(el('p', 'files', `파일: ${e.data.files.join(', ')}`));
+          if (e.data.testNote) c.append(el('p', 'files', `테스트: ${e.data.testNote}`));
+        }
+        sec.append(c);
+      }
+      box.append(sec);
+    }
+    // 확인·반영 기록
+    const recs = [...dev.verifies, ...dev.deploys].sort((x, y) => x.id - y.id);
+    if (recs.length) {
+      const sec = el('section', 'devprog');
+      sec.append(el('h3', '', '확인·반영 기록 (로그인 사용자 기록)'));
+      for (const e of recs) {
+        const c = el('div', 'progcard');
+        c.append(el('div', 'meta', `${fmtT(e.createdAt)} · ${e.kind === 'verify' ? '실제 동작 확인' : '온라인 반영'} · ${RESULT[e.data.result] || e.data.result}`));
+        if (e.data.note) c.append(el('p', '', e.data.note));
+        if (e.data.url) c.append(el('p', 'files', e.data.url));
+        sec.append(c);
+      }
+      box.append(sec);
+    }
+    // 완료 보고 원문(접힘)
+    for (const r of dev.reports) {
+      const det = el('details', 'devreport');
+      det.append(el('summary', '', `완료 보고 원문 · #${r.messageId} · ${fmtT(r.createdAt)}`));
+      det.append(el('pre', '', r.body));
+      box.append(det);
+    }
+  }
+
+  function renderPreview(dev) {
+    const show = !!dev && devMode !== 'progress';
+    $('devPreview').hidden = !show;
+    const url = show ? dev.previewUrl : null;
+    if (!url) { clearPreview(); return; } // 개발 없음·진행만 보기·주소 없음: 링크 주소도 남기지 않음
+    $('devPreviewNone').hidden = true;
+    $('devPreviewLinks').hidden = false;
+    if (frameUrl && frameUrl !== url) removeFrame(); // 주소가 바뀌면 옛 화면 제거
+    if ($('devPreviewOpen').getAttribute('href') !== url) $('devPreviewOpen').setAttribute('href', url); // 폴링마다 다시 쓰지 않음
+  }
+
+  $('devPreviewShow').addEventListener('click', () => {
+    const dev = devData?.devs.find((x) => x.id === devSel);
+    const url = dev?.previewUrl;
+    if (!url || frameUrl === url) return;
+    removeFrame();
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-scripts allow-downloads'); // 동일 출처 권한은 주지 않음
+    f.setAttribute('referrerpolicy', 'no-referrer');
+    f.setAttribute('title', `개발 D${dev.id} 미리보기`);
+    f.src = url;
+    $('devFrameBox').append(f);
+    frameUrl = url;
+    $('devPreviewShow').hidden = true;
+    $('devPreviewHide').hidden = false;
+  });
+  $('devPreviewHide').addEventListener('click', removeFrame);
+  $('devPick').addEventListener('change', (e) => {
+    devSel = Number(e.target.value);
+    devSig = '';
+    removeFrame();
+    if (devData) renderDevView(devData);
+  });
+  $('devViewMode').addEventListener('change', (e) => {
+    devMode = e.target.value;
+    store('airoom.devMode', devMode);
+    devSig = '';
+    if (devData) renderDevView(devData);
+  });
+  const syncRecKind = () => { $('recUrlLabel').hidden = $('recKind').value !== 'deploy'; };
+  $('recKind').addEventListener('change', syncRecKind);
+  syncRecKind();
+  let recSaving = false;
+  $('devRecordForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (recSaving || devSel === null) return;
+    const kind = $('recKind').value;
+    const body = { roomId, devId: devSel, kind, result: $('recResult').value, note: $('recNote').value.trim() };
+    if (kind === 'deploy' && $('recUrl').value.trim()) body.url = $('recUrl').value.trim();
+    recSaving = true;
+    $('recSaveBtn').disabled = true;
+    try {
+      await api('/api/devs/record', { method: 'POST', body });
+      $('recNote').value = '';
+      $('recUrl').value = '';
+      $('recMsg').textContent = '기록했습니다.';
+      $('recMsg').classList.remove('err');
+      devPoller.kick();
+    } catch (err) {
+      $('recMsg').textContent = err.message;
+      $('recMsg').classList.add('err');
+    } finally {
+      recSaving = false;
+      $('recSaveBtn').disabled = false;
+    }
+  });
 
   updateSessionBox();
   showTab('login');

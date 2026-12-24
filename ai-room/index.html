@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-src https://studiomomentum.github.io; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
@@ -18,6 +18,7 @@
     </div>
     <nav class="tabs" role="tablist">
       <button id="tabChat" class="tab" role="tab" aria-selected="false" data-tab="chat">대화</button>
+      <button id="tabDev" class="tab" role="tab" aria-selected="false" aria-label="개발 보기" data-tab="dev">개발</button>
       <button id="tabLogin" class="tab active" role="tab" aria-selected="true" data-tab="login">로그인</button>
     </nav>
   </header>
@@ -77,6 +78,47 @@
         </div>
       </section>
     </main>
+
+    <section id="panelDev" class="panel devview" hidden aria-label="개발 보기">
+      <div id="devBanner" class="devbanner" role="status"></div>
+      <div class="row devtools">
+        <label class="roompick"><span class="sr">개발 선택</span><select id="devPick" aria-label="개발 선택"></select></label>
+        <label class="roompick"><span class="sr">보기 방식</span>
+          <select id="devViewMode" aria-label="보기 방식">
+            <option value="both">진행+미리보기</option>
+            <option value="progress">진행만</option>
+            <option value="preview">미리보기만</option>
+          </select>
+        </label>
+        <button id="devStopBtn2" class="danger" title="모든 방의 토론·개발 공통 스탑">■ 전체 스탑</button>
+        <button id="devEndBtn2" hidden>Claude 종료 확인함</button>
+      </div>
+      <p id="devViewMsg" class="note" role="status"></p>
+      <div id="devDetail" class="devdetail"></div>
+      <section id="devPreview" class="devpreview" hidden aria-label="실제 서비스 미리보기">
+        <h3>실제 서비스 미리보기</h3>
+        <p id="devPreviewNone" class="note">등록된 공개 주소가 없습니다. 온라인 반영 기록에 허용된 주소가 등록되면 여기에 나타납니다.</p>
+        <div id="devPreviewLinks" class="row" hidden>
+          <a id="devPreviewOpen" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">새 창으로 열기</a>
+          <button id="devPreviewShow" type="button">여기서 보기</button>
+          <button id="devPreviewHide" type="button" hidden>닫기</button>
+        </div>
+        <div id="devFrameBox" class="framebox"></div>
+      </section>
+      <details id="devRecordBox" class="devrecord">
+        <summary>확인·반영 기록 추가 (로그인 사용자 기록)</summary>
+        <form id="devRecordForm" novalidate>
+          <div class="row">
+            <label>종류 <select id="recKind"><option value="verify">실제 동작 확인</option><option value="deploy">온라인 반영</option></select></label>
+            <label>결과 <select id="recResult"><option value="pass">통과</option><option value="partial">일부</option><option value="fail">실패</option></select></label>
+          </div>
+          <label>메모 <textarea id="recNote" rows="2" maxlength="500" placeholder="무엇을 어떻게 확인했는지(500자)"></textarea></label>
+          <label id="recUrlLabel">공개 주소 (온라인 반영만, 허용 출처의 https) <input id="recUrl" type="url" inputmode="url" maxlength="500" autocomplete="off" spellcheck="false"></label>
+          <div class="row"><button id="recSaveBtn" class="primary" type="submit">기록</button></div>
+          <p id="recMsg" class="note" role="status"></p>
+        </form>
+      </details>
+    </section>
 
     <aside id="panelLogin" class="panel login">
       <h2>로그인</h2>
