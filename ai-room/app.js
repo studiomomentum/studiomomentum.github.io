@@ -513,6 +513,7 @@
   const INPUT_MAX = 100;
   function fitInput() {
     const t = $('msgInput');
+    if (t.value === '') { t.style.height = '40px'; t.style.overflowY = 'hidden'; return; } // 빈 입력은 안내 문구 줄 수와 무관하게 한 줄 높이
     t.style.height = 'auto';
     t.style.height = `${Math.min(t.scrollHeight, INPUT_MAX)}px`;
     t.style.overflowY = t.scrollHeight > INPUT_MAX ? 'auto' : 'hidden';
